@@ -365,6 +365,7 @@ $('#loginForm').addEventListener('submit',e=>{e.preventDefault();handleDashboard
 supabaseClient.auth.getSession().then(({data})=>{if(data.session)enterDashboard();});
 $$('#nav button').forEach(btn=>btn.addEventListener('click',()=>navigate(btn.dataset.page)));
 function navigate(id){
+  if(id==='uploads')requestAnimationFrame(()=>{const timeline=$('#editTimeline');timeline.scrollLeft=timeline.scrollWidth;});
   if(id==='meetings'&&cloudReady)refreshMeetingRecords().catch(reportMeetingSaveError);
   $$('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===id));
   $$('.page').forEach(p=>p.classList.toggle('active-page',p.id===id));
@@ -516,6 +517,7 @@ window.toggleRemoteDay=(m,day)=>{
 };
 window.openTodoFor=m=>openModal('todoModal',null,{assignee:m});
 
+let uploadVisibleCount=15;
 let uploadFilter={channel:'전체',type:'전체',assignee:'전체',status:'전체'};
 function uploadAssignees(x){return Array.isArray(x.assignees)&&x.assignees.length?x.assignees:(x.assignee?[x.assignee]:[]);}
 function linkedAd(x){return x?.adId?(state.ads||[]).find(a=>a.id===x.adId):null;}
@@ -536,13 +538,21 @@ function renderUploads(){
     if(uploadFilter.assignee!=='전체'&&!uploadAssignees(x).includes(uploadFilter.assignee))return false;
     return true;
   }).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
-  const weeks=[];data.forEach(x=>{const d=new Date((x.date||localDate())+'T00:00:00');const monday=new Date(d);monday.setDate(d.getDate()-((d.getDay()+6)%7));const key=localDate(monday);let w=weeks.find(q=>q.key===key);if(!w){w={key,monday,items:[]};weeks.push(w)}w.items.push(x)});
+  const shown=data.slice(-uploadVisibleCount);
+  const remaining=Math.max(0,data.length-uploadVisibleCount);
+  const moreButton=remaining?`<button class="shoot-more-btn upload-more-btn" onclick="showMoreUploads()">지난 업로드 ${Math.min(10,remaining)}건 펼치기 <span>↑</span></button>`:'';
+  const weeks=[];shown.forEach(x=>{const d=new Date((x.date||localDate())+'T00:00:00');const monday=new Date(d);monday.setDate(d.getDate()-((d.getDay()+6)%7));const key=localDate(monday);let w=weeks.find(q=>q.key===key);if(!w){w={key,monday,items:[]};weeks.push(w)}w.items.push(x)});
   $('#uploadSchedule').innerHTML=weeks.length?weeks.map(w=>{const left=w.items.filter(x=>x.channel==='주우재'),mid=w.items.filter(x=>x.channel==='이혜영'),right=w.items.filter(x=>x.channel==='도운');const card=x=>`<div class="upload-card ${channelClass[x.channel]}" onclick="editItem('uploads','${x.id}')"><div>${channelPill(x.channel)} <b>${esc(x.title)}</b>${x.sevenNeed?'<span class="seven-star">⭐ 광고 영상</span>':''}${linkedAd(x)?`<span class="linked-ad-badge">AD · ${esc(linkedAd(x).brand||'광고')}</span>`:''}</div><span>${esc(uploadAssignees(x).join(', ')||'미정')} &nbsp; ↑ ${esc(x.date||'미정')}</span><em>${statusBadge(x.status)}</em></div>`;return `<div class="week-row"><div class="week-date"><b>${fmtDate(w.key)}</b><small>${w.monday.getMonth()+1}월 ${Math.ceil(w.monday.getDate()/7)}주</small></div><div class="week-channel">${left.map(card).join('')||'<i>—</i>'}</div><div class="week-channel">${mid.map(card).join('')||'<i>—</i>'}</div><div class="week-channel">${right.map(card).join('')||'<i>—</i>'}</div></div>`}).join(''):'<div class="empty large-empty">조건에 맞는 업로드 일정이 없어요.</div>';
-  renderEditTimeline(data.length?data:state.uploads);
+  $('#uploadSchedule').insertAdjacentHTML('afterbegin',moreButton);
+  renderEditTimeline(data);
 }
-window.setUploadFilter=(k,v)=>{uploadFilter[k]=v;renderUploads();};
+window.showMoreUploads=()=>{uploadVisibleCount+=10;renderUploads();};
+window.setUploadFilter=(k,v)=>{uploadFilter[k]=v;uploadVisibleCount=15;renderUploads();};
 function eachDate(start,end){const arr=[],d=new Date(start+'T00:00:00'),e=new Date(end+'T00:00:00');while(d<=e){arr.push(localDate(d));d.setDate(d.getDate()+1)}return arr;}
 function renderEditTimeline(items){
+  const timeline=$('#editTimeline');
+  const previousScroll=timeline.scrollLeft;
+  const previousEnd=timeline.dataset.latestDate;
   const assignments=[];
   items.forEach(x=>uploadAssignees(x).forEach(m=>{const r=inferredEditRange(x,m);if(r.start&&r.end)assignments.push({item:x,member:m,start:r.start,end:r.end})}));
   const milestoneDates=items.flatMap(x=>[x.firstDraftDate,x.date].filter(Boolean));
@@ -551,6 +561,7 @@ function renderEditTimeline(items){
   const ends=[...assignments.map(a=>a.end),...milestoneDates].filter(Boolean).sort();
   let min=starts[0],max=ends.slice(-1)[0];
   let sd=new Date(min+'T00:00:00'),ed=new Date(max+'T00:00:00');sd.setDate(sd.getDate()-2);ed.setDate(ed.getDate()+3);min=localDate(sd);max=localDate(ed);
+  timeline.dataset.latestDate=max;
   const days=eachDate(min,max),dayW=34,labelW=92,totalW=labelW+days.length*dayW;
   const monthSpans=[];let cur=null;days.forEach((ds,i)=>{const d=new Date(ds+'T00:00:00'),key=`${d.getFullYear()}-${d.getMonth()+1}`;if(!cur||cur.key!==key){cur={key,label:`${d.getFullYear()}년 ${d.getMonth()+1}월`,start:i,count:0};monthSpans.push(cur)}cur.count++});
   const header=`<div class="timeline-canvas" style="width:${totalW}px"><div class="timeline-months" style="padding-left:${labelW}px">${monthSpans.map(m=>`<div style="width:${m.count*dayW}px">${m.label}</div>`).join('')}</div><div class="timeline-days" style="padding-left:${labelW}px">${days.map(ds=>{const d=new Date(ds+'T00:00:00'),wk=d.getDay(),weekend=wk===0||wk===6;return `<div class="${weekend?'weekend':''}" style="width:${dayW}px">${d.getDate()}</div>`}).join('')}</div>`;
@@ -566,6 +577,7 @@ function renderEditTimeline(items){
     return `<div class="timeline-row" style="width:${totalW}px"><div class="timeline-person">${m}</div>${days.map((ds,i)=>{const d=new Date(ds+'T00:00:00'),weekend=[0,6].includes(d.getDay());return `<span class="timeline-cell ${weekend?'weekend':''}" style="left:${labelW+i*dayW}px;width:${dayW}px"></span>`}).join('')}${bars}${milestones}</div>`;
   }).join('');
   $('#editTimeline').innerHTML=`${header}${rows}</div><div class="timeline-legend"><span>✔️ 1차 가편 공유</span><span>💟 업로드일</span></div>`;
+  requestAnimationFrame(()=>{timeline.scrollLeft=previousEnd===max?previousScroll:timeline.scrollWidth;});
 }
 function openUploadModal(id=null){
   const existing=id?state.uploads.find(x=>x.id===id):null;
