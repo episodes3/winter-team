@@ -10,6 +10,7 @@ let cloudSaving=false;
 let cloudSaveQueued=false;
 let cloudChannel=null;
 const members=['윈터','파타','다나','에렌','키엘','브루나','밀리'];
+const ideaRecommendedChannels=['오늘의 주우재','혜영이는 못말려','윤도운도윤'];
 const ideaCategories=['패션','뷰티','브이로그','예능','기타'];
 const adManagers=['로건','메이브','젤라'];
 const channels=['주우재','이혜영','도운'];
@@ -1052,9 +1053,10 @@ function renderIdeas(){
   const grid=$('#ideaGrid');if(!grid)return;
   grid.innerHTML=list.length?list.map(x=>{
     return `<article class="idea-card ${x.archived?'idea-archived':''}" onclick="openModal('ideaModal','${x.id}')">
-      <div class="idea-card-top"><div class="idea-card-meta"><span class="idea-category">${esc(x.category||'기타')}</span><span class="idea-proposer">${esc(x.proposer||'미정')} PD</span></div><small>${esc(x.createdAt||'')}</small></div>
+      <div class="idea-card-top"><div class="idea-card-meta"><span class="idea-category" data-category="${esc(x.category||'기타')}">${esc(x.category||'기타')}</span><span class="idea-proposer">${esc(x.proposer||'미정')} PD</span></div><small>${esc(x.createdAt||'')}</small></div>
       <h3>${esc(x.title||'제목 없음')}</h3>
       <p>${autoLinkText(x.content||'')}</p>
+      ${Array.isArray(x.recommendedChannels)&&x.recommendedChannels.length?`<div class="idea-channel-tags" aria-label="추천 채널">${ideaRecommendedChannels.filter(ch=>x.recommendedChannels.includes(ch)).map(ch=>`<span class="idea-channel-tag"><span class="idea-bookmark" aria-hidden="true"></span>${esc(ch)}</span>`).join('')}</div>`:''}
       <div class="idea-card-actions">
         <button type="button" class="idea-archive-btn" onclick="event.stopPropagation();toggleIdeaArchive('${x.id}')">${x.archived?'↩ 다시 꺼내기':'보관'}</button>
       </div>
@@ -1082,6 +1084,7 @@ function openIdeaModal(id=null,preset={}){
         <label>내용<textarea name="content" required>${esc(vals.content||'')}</textarea></label>
         <label>카테고리<select name="category">${ideaCategories.map(c=>`<option value="${c}" ${c===(vals.category||'기타')?'selected':''}>${c}</option>`).join('')}</select></label>
         <label>제안자<select name="proposer">${members.map(m=>`<option value="${m}" ${m===vals.proposer?'selected':''}>${m}</option>`).join('')}</select></label>
+        <fieldset class="idea-channel-options"><legend>추천 채널 <span>(선택 · 복수 선택 가능)</span></legend><div>${ideaRecommendedChannels.map(ch=>`<label><input type="checkbox" name="recommendedChannels" value="${esc(ch)}" ${Array.isArray(vals.recommendedChannels)&&vals.recommendedChannels.includes(ch)?'checked':''}><span>${esc(ch)}</span></label>`).join('')}</div></fieldset>
       </div>
       <div class="modal-actions">${existing?'<button type="button" class="danger-btn" id="deleteIdea">삭제</button>':'<span></span>'}<span></span><button type="button" class="outline" id="cancelModal">취소</button><button class="accent-btn" type="submit">저장</button></div>
     </form>
@@ -1102,7 +1105,7 @@ function openIdeaModal(id=null,preset={}){
   $('#ideaDetailForm').onsubmit=e=>{
     e.preventDefault();
     const fd=new FormData(e.target);
-    const obj={title:String(fd.get('title')||'').trim(),content:String(fd.get('content')||'').trim(),category:String(fd.get('category')||'기타'),proposer:String(fd.get('proposer')||members[0])};
+    const obj={recommendedChannels:ideaRecommendedChannels.filter(ch=>fd.getAll('recommendedChannels').includes(ch)),title:String(fd.get('title')||'').trim(),content:String(fd.get('content')||'').trim(),category:String(fd.get('category')||'기타'),proposer:String(fd.get('proposer')||members[0])};
     if(existing){
       Object.assign(existing,obj);
       save();
