@@ -517,7 +517,7 @@ window.toggleRemoteDay=(m,day)=>{
 };
 window.openTodoFor=m=>openModal('todoModal',null,{assignee:m});
 
-let uploadVisibleCount=15;
+let uploadExtraVisibleCount=0;
 let uploadFilter={channel:'전체',type:'전체',assignee:'전체',status:'전체'};
 function uploadAssignees(x){return Array.isArray(x.assignees)&&x.assignees.length?x.assignees:(x.assignee?[x.assignee]:[]);}
 function linkedAd(x){return x?.adId?(state.ads||[]).find(a=>a.id===x.adId):null;}
@@ -538,16 +538,19 @@ function renderUploads(){
     if(uploadFilter.assignee!=='전체'&&!uploadAssignees(x).includes(uploadFilter.assignee))return false;
     return true;
   }).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
-  const shown=data.slice(-uploadVisibleCount);
-  const remaining=Math.max(0,data.length-uploadVisibleCount);
+  const weeks=[];data.forEach(x=>{const d=new Date((x.date||localDate())+'T00:00:00');const monday=new Date(d);monday.setDate(d.getDate()-((d.getDay()+6)%7));const key=localDate(monday);let w=weeks.find(q=>q.key===key);if(!w){w={key,monday,items:[]};weeks.push(w)}w.items.push(x)});
+  const initialCount=weeks.slice(-10).reduce((count,week)=>count+week.items.length,0);
+  const visibleCount=initialCount+uploadExtraVisibleCount;
+  const remaining=Math.max(0,data.length-visibleCount);
   const moreButton=remaining?`<button class="shoot-more-btn upload-more-btn" onclick="showMoreUploads()">지난 업로드 ${Math.min(10,remaining)}건 펼치기 <span>↑</span></button>`:'';
-  const weeks=[];shown.forEach(x=>{const d=new Date((x.date||localDate())+'T00:00:00');const monday=new Date(d);monday.setDate(d.getDate()-((d.getDay()+6)%7));const key=localDate(monday);let w=weeks.find(q=>q.key===key);if(!w){w={key,monday,items:[]};weeks.push(w)}w.items.push(x)});
-  $('#uploadSchedule').innerHTML=weeks.length?weeks.map(w=>{const left=w.items.filter(x=>x.channel==='주우재'),mid=w.items.filter(x=>x.channel==='이혜영'),right=w.items.filter(x=>x.channel==='도운');const card=x=>`<div class="upload-card ${channelClass[x.channel]}" onclick="editItem('uploads','${x.id}')"><div>${channelPill(x.channel)} <b>${esc(x.title)}</b>${x.sevenNeed?'<span class="seven-star">⭐ 광고 영상</span>':''}${linkedAd(x)?`<span class="linked-ad-badge">AD · ${esc(linkedAd(x).brand||'광고')}</span>`:''}</div><span>${esc(uploadAssignees(x).join(', ')||'미정')} &nbsp; ↑ ${esc(x.date||'미정')}</span><em>${statusBadge(x.status)}</em></div>`;return `<div class="week-row"><div class="week-date"><b>${fmtDate(w.key)}</b><small>${w.monday.getMonth()+1}월 ${Math.ceil(w.monday.getDate()/7)}주</small></div><div class="week-channel">${left.map(card).join('')||'<i>—</i>'}</div><div class="week-channel">${mid.map(card).join('')||'<i>—</i>'}</div><div class="week-channel">${right.map(card).join('')||'<i>—</i>'}</div></div>`}).join(''):'<div class="empty large-empty">조건에 맞는 업로드 일정이 없어요.</div>';
+  const shownIds=new Set(data.slice(-visibleCount).map(item=>item.id));
+  const visibleWeeks=weeks.map(week=>({...week,items:week.items.filter(item=>shownIds.has(item.id))})).filter(week=>week.items.length);
+  $('#uploadSchedule').innerHTML=visibleWeeks.length?visibleWeeks.map(w=>{const left=w.items.filter(x=>x.channel==='주우재'),mid=w.items.filter(x=>x.channel==='이혜영'),right=w.items.filter(x=>x.channel==='도운');const card=x=>`<div class="upload-card ${channelClass[x.channel]}" onclick="editItem('uploads','${x.id}')"><div>${channelPill(x.channel)} <b>${esc(x.title)}</b>${x.sevenNeed?'<span class="seven-star">⭐ 광고 영상</span>':''}${linkedAd(x)?`<span class="linked-ad-badge">AD · ${esc(linkedAd(x).brand||'광고')}</span>`:''}</div><span>${esc(uploadAssignees(x).join(', ')||'미정')} &nbsp; ↑ ${esc(x.date||'미정')}</span><em>${statusBadge(x.status)}</em></div>`;return `<div class="week-row"><div class="week-date"><b>${fmtDate(w.key)}</b><small>${w.monday.getMonth()+1}월 ${Math.ceil(w.monday.getDate()/7)}주</small></div><div class="week-channel">${left.map(card).join('')||'<i>—</i>'}</div><div class="week-channel">${mid.map(card).join('')||'<i>—</i>'}</div><div class="week-channel">${right.map(card).join('')||'<i>—</i>'}</div></div>`}).join(''):'<div class="empty large-empty">조건에 맞는 업로드 일정이 없어요.</div>';
   $('#uploadSchedule').insertAdjacentHTML('afterbegin',moreButton);
   renderEditTimeline(data);
 }
-window.showMoreUploads=()=>{uploadVisibleCount+=10;renderUploads();};
-window.setUploadFilter=(k,v)=>{uploadFilter[k]=v;uploadVisibleCount=15;renderUploads();};
+window.showMoreUploads=()=>{uploadExtraVisibleCount+=10;renderUploads();};
+window.setUploadFilter=(k,v)=>{uploadFilter[k]=v;uploadExtraVisibleCount=0;renderUploads();};
 function eachDate(start,end){const arr=[],d=new Date(start+'T00:00:00'),e=new Date(end+'T00:00:00');while(d<=e){arr.push(localDate(d));d.setDate(d.getDate()+1)}return arr;}
 function renderEditTimeline(items){
   const timeline=$('#editTimeline');
