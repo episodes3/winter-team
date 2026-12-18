@@ -727,6 +727,42 @@ function adStatusBadge(status){
   const cls={'내부 논의중':'internal','소속사 논의중':'agency','구성안 작성중':'proposal','촬영 완료':'shot','업로드 완료':'uploaded'}[v]||'legacy';
   return `<span class="ad-status-badge ad-status-${cls}">${esc(v)}</span>`;
 }
+let selectedAdYear=null;
+function currentAdYear(){return String(Math.max(2027,Number(localDate().slice(0,4))));}
+function adYear(ad){
+  if(/^\d{4}$/.test(String(ad.year||'')))return String(ad.year);
+  for(const date of [ad.final,ad.month,ad.rough,ad.proposal]){
+    const year=String(date||'').match(/^(\d{4})(?:[-./년]|$)/);
+    if(year)return year[1];
+  }
+  return '2026';
+}
+function adYears(){
+  return [...new Set(['2026','2027',currentAdYear(),...(state.ads||[]).filter(Boolean).map(adYear)])].sort().reverse();
+}
+function adsForYear(year){return (state.ads||[]).filter(ad=>ad&&adYear(ad)===year);}
+function adTargetsForYear(year){return year==='2026'?state.adTargets:state.adTargetsByYear?.[year];}
+function adAmount(ads){return ads.reduce((sum,ad)=>sum+(Number(ad.amount)||0),0);}
+function adWon(amount){return amount.toLocaleString('ko-KR')+'원';}
+function adIsComplete(ad){return ad.status==='업로드 완료'||ad.status==='업로드완료';}
+window.selectAdYear=year=>{selectedAdYear=year;renderAds();};
+window.openAdYearSummary=year=>{
+  const ads=adsForYear(year);
+  $('#modalRoot').innerHTML=`<div class="modal-backdrop"><div class="modal ad-year-summary" role="dialog" aria-modal="true" aria-labelledby="adYearSummaryTitle">
+    <div class="modal-head"><h3 id="adYearSummaryTitle">${esc(year)}년 광고 요약</h3><button class="icon-btn" id="closeModal" aria-label="닫기">×</button></div>
+    <div class="ad-year-stats"><div><small>총 광고 금액</small><strong>${adWon(adAmount(ads))}</strong></div><div><small>광고 건수</small><strong>${ads.length}건</strong></div></div>
+    <h4>채널별 실적</h4>
+    <ul class="ad-year-channels">${channels.map(ch=>{
+      const items=ads.filter(ad=>ad.channel===ch);
+      return `<li>${channelPill(ch)}<strong>${adWon(adAmount(items))}</strong><small>${items.length}건</small></li>`;
+    }).join('')}</ul>
+    <div class="modal-actions"><button class="outline" id="adYearDetails">${esc(year)}년 내역 보기</button><button class="accent-btn" id="cancelModal">닫기</button></div>
+  </div></div>`;
+  $('#closeModal').onclick=closeModal;
+  $('#cancelModal').onclick=closeModal;
+  $('#adYearDetails').onclick=()=>{window.selectAdYear(year);closeModal();};
+  $('#closeModal').focus();
+};
 function renderAds(){
   state.ads=Array.isArray(state.ads)?state.ads:[];
   state.adTargets=state.adTargets&&typeof state.adTargets==='object'?state.adTargets:{};
@@ -734,17 +770,20 @@ function renderAds(){
   const root=$('#adsDashboard');
   if(!root)return;
 
+  const year=selectedAdYear||currentAdYear();
+  const yearAds=adsForYear(year);
+  const completed=yearAds.filter(adIsComplete).length;
   const q=String($('#globalSearch')?.value||'').trim().toLowerCase();
 
   const channelBlock=ch=>{
-    const arr=state.ads
+    const arr=yearAds
       .filter(x=>x&&x.channel===ch)
       .sort((a,b)=>String(a.final||'9999-99-99').localeCompare(String(b.final||'9999-99-99')));
 
     const rows=arr.map(x=>{
       const searchable=`${x.brand||''} ${x.product||''} ${x.adType||''} ${x.status||''} ${x.assignee||''} ${x.pd||''}`.toLowerCase();
       const hidden=q&&!searchable.includes(q);
-      const complete=x.status==='업로드 완료'||x.status==='업로드완료';
+      const complete=adIsComplete(x);
       return `<button type="button" class="ad2-row ${complete?'is-complete':''}" data-ad-search="${esc(searchable)}" style="${hidden?'display:none;':''}" onclick="editItem('ads','${x.id}')">
         <span class="ad2-main">
           ${adTypeBadge(x.adType)}
@@ -767,15 +806,15 @@ function renderAds(){
   };
 
   const kpis=channels.map(ch=>{
-    const arr=state.ads.filter(x=>x&&x.channel===ch);
-    const amt=arr.reduce((s,x)=>s+Number(x.amount||0),0);
-    const target=Number(state.adTargets[ch]||0);
+    const arr=yearAds.filter(x=>x&&x.channel===ch);
+    const amt=adAmount(arr);
+    const target=Number(adTargetsForYear(year)?.[ch]||0);
     const rate=target>0?(amt/target*100):null;
     return `<section class="ad2-kpi ${channelClass[ch]}">
       <div class="ad2-kpi-head">${channelPill(ch)}<b>KPI</b></div>
       <div class="ad2-kpi-grid">
         <span>진행 건수<strong>${arr.length}건</strong></span>
-        <span>진행 금액<strong>${formatAdMoney(amt)}</strong></span>
+        <span>진행 금액<strong>${amt===0?'0원':formatAdMoney(amt)}</strong></span>
         <button type="button" onclick="setAdTarget('${ch}')">목표 금액<strong>${target>0?formatAdMoney(target):'설정 안됨'}</strong><small>클릭해서 설정</small></button>
         <span>달성률<strong>${rate===null?'—':`${rate.toFixed(1)}%`}</strong><small>${rate===null?'':rate>=100?'목표 달성':'진행 중'}</small></span>
       </div>
@@ -783,8 +822,12 @@ function renderAds(){
   }).join('');
 
   root.innerHTML=`
+    <div class="ad-year-nav" aria-label="광고 연도">
+      ${adYears().map(y=>`<button type="button" aria-pressed="${y===year}" onclick="${y===currentAdYear()?'selectAdYear':'openAdYearSummary'}('${y}')">${y}년${y!==currentAdYear()?' 요약':''}</button>`).join('')}
+    </div>
+    <div class="ad-year-stats"><div><small>${year}년 총 광고 금액</small><strong>${adWon(adAmount(yearAds))}</strong></div><div><small>진행 광고</small><strong>${yearAds.length-completed}건</strong></div><div><small>완료 광고</small><strong>${completed}건</strong></div></div>
     <section class="ad2-list-section">
-      <div class="ad2-section-head"><h2>광고 리스트</h2><span>총 ${state.ads.length}건</span></div>
+      <div class="ad2-section-head"><h2>광고 리스트</h2><span>총 ${yearAds.length}건</span></div>
       <div class="ad2-columns">${channels.map(channelBlock).join('')}</div>
     </section>
     <section class="ad2-kpi-section">
@@ -794,7 +837,8 @@ function renderAds(){
 }
 window.setAdTarget=ch=>{
   state.adTargets=state.adTargets||{};
-  const current=Number(state.adTargets[ch]||0);
+  const year=selectedAdYear||currentAdYear();
+  const current=Number(adTargetsForYear(year)?.[ch]||0);
   $('#modalRoot').innerHTML=`<div class="modal-backdrop"><div class="modal ad-target-modal">
     <div class="modal-head"><div><small>${esc(ch)} 광고 KPI</small><h3>목표 금액 설정</h3></div><button class="icon-btn" id="closeModal">×</button></div>
     <form id="adTargetForm">
@@ -809,7 +853,14 @@ window.setAdTarget=ch=>{
   $('#adTargetForm').onsubmit=e=>{
     e.preventDefault();
     const value=Number(new FormData(e.target).get('target')||0);
-    state.adTargets[ch]=value>0?value:null;save();closeModal();
+    if(year==='2026'){
+      state.adTargets[ch]=value>0?value:null;
+    }else{
+      state.adTargetsByYear??={};
+      state.adTargetsByYear[year]??={};
+      state.adTargetsByYear[year][ch]=value>0?value:null;
+    }
+    save();closeModal();
   };
 };
 
@@ -1774,7 +1825,9 @@ $$('[data-open]').forEach(b=>b.addEventListener('click',()=>openModal(b.dataset.
 function openModal(name,id=null,preset={}){
   if(name==='uploadModal'){openUploadModal(id);return;}if(name==='shootModal'){openShootModal(id);return;}if(name==='resourceModal'){openResourceModal(id);return;}if(name==='ideaModal'){openIdeaModal(id,preset);return;}
   const d=modalDefs[name], existing=id?state[d.key].find(x=>x.id===id):null,values={...existing,...preset};
-  const fields=d.fields.map(([n,l,t,opts])=>{const val=values[n]??'';let input=t==='select'?`<select name="${n}">${val&&!opts.includes(val)?`<option value="${esc(val)}" selected>${esc(val)} (기존)</option>`:''}${opts.map(o=>`<option value="${esc(o)}" ${o===val?'selected':''}>${esc(o)}</option>`).join('')}</select>`:t==='textarea'?`<textarea name="${n}">${esc(val)}</textarea>`:`<input name="${n}" type="${t}" value="${esc(val)}" />`;return `<label class="${t==='textarea'?'full':''}">${l}${input}</label>`;}).join('');
+  const modalFields=name==='adModal'?[['year','광고 연도','select',adYears()],...d.fields]:d.fields;
+  if(name==='adModal')values.year=existing?adYear(existing):(selectedAdYear||currentAdYear());
+  const fields=modalFields.map(([n,l,t,opts])=>{const val=values[n]??'';let input=t==='select'?`<select name="${n}">${val&&!opts.includes(val)?`<option value="${esc(val)}" selected>${esc(val)} (기존)</option>`:''}${opts.map(o=>`<option value="${esc(o)}" ${o===val?'selected':''}>${esc(o)}</option>`).join('')}</select>`:t==='textarea'?`<textarea name="${n}">${esc(val)}</textarea>`:`<input name="${n}" type="${t}" value="${esc(val)}" />`;return `<label class="${t==='textarea'?'full':''}">${l}${input}</label>`;}).join('');
   const modalTitle=(name==='todoModal'&&existing)?'업무 수정':d.title;
   const compactActionModal=(name==='todoModal'||name==='adModal')?' compact-action-modal':'';
   $('#modalRoot').innerHTML=`<div class="modal-backdrop"><div class="modal${compactActionModal}"><div class="modal-head"><h3>${modalTitle}</h3><button class="icon-btn" id="closeModal">×</button></div><form id="modalForm"><div class="form-grid">${fields}</div><div class="modal-actions">${existing?`<button type="button" class="danger-btn" id="deleteModal">삭제</button>`:''}<span></span><button type="button" class="outline" id="cancelModal">취소</button><button class="accent-btn" type="submit">저장</button></div></form></div></div>`;
